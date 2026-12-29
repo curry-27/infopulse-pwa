@@ -33,9 +33,11 @@ async function read(url){
  return Buffer.concat(buf).toString('utf8')
 }
 async function main(){
+ if(process.argv[2]==='--campus-only'){const snapshot=JSON.parse(fs.readFileSync(process.argv[3],'utf8'));await require('./campus.cjs').collect(snapshot,read,parse,process.argv[4]);fs.writeFileSync('site/headlines.json',JSON.stringify(snapshot));return}
  const seed=process.argv[2]
  if(!seed){
-  try{result.feeds=JSON.parse(await read(prior)).feeds||{}}catch{
+  const fallback=JSON.parse(fs.readFileSync('site/headlines.json','utf8'));result.campus=fallback.campus||{}
+  try{const prev=JSON.parse(await read(prior));result.feeds=prev.feeds||{};result.campus={...result.campus,...prev.campus}}catch{
    if(fs.existsSync('site/headlines.json'))result.feeds=JSON.parse(fs.readFileSync('site/headlines.json')).feeds
   }
  }
@@ -56,6 +58,7 @@ async function main(){
   }
  }
  await Promise.all(Array.from({length:6},worker))
+ if(!seed)await require('./campus.cjs').collect(result,read,parse)
  if(!success)throw Error('No new data. Preserve previous deployment.')
  fs.writeFileSync('site/headlines.json',JSON.stringify(result))
  console.log('Refreshed',success,'feeds, total',Object.keys(result.feeds).length)

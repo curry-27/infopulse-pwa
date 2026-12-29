@@ -40,12 +40,14 @@ function assemble(){
    if(!items.has(id))items.set(id,{id,title:y.title,url:u.href,p:y.p||0,f:y.f||group?.checked,m:y.m||0,name:s.name,sid:s.id,body:y.body||'',weight:s.priority,trusted:s.is_whitelisted})
   }
  }
+ campusItems(items)
  for(const x of Object.values(storedStars))if(pref.star[x.id]&&!items.has(x.id)&&/^https?:\/\//.test(x.url))items.set(x.id,x)
  return {items:[...items.values()].sort((a,b)=>(b.p||b.f)-(a.p||a.f)),sources:feeds,busy:[]}
 }
 async function getJSON(path){
  const r=await fetch('./'+path,{cache:'no-cache',signal:AbortSignal.timeout(18000)})
  if(!r.ok)throw Error('暂时无法读取新闻，请稍后重试')
+ if(path.startsWith('headlines.json'))fromCache=r.headers.get('X-InfoPulse-Cache')==='1'||!navigator.onLine
  return r.json()
 }
 async function direct(u){
@@ -54,12 +56,12 @@ async function direct(u){
  if(Number(r.headers.get('content-length'))>5242880)throw Error('文件过大')
  return parseMobile(await r.text())
 }
-async function refreshData(id){
- if(updating)return
+async function refreshData(id,manual=false){
+ if(updating)throw Error('正在刷新，请稍候')
  updating=true
  el('refresh').setAttribute('aria-busy','true')
  try{
-  snapshotData=await getJSON('headlines.json')
+  snapshotData=await getJSON('headlines.json'+(manual?'?refresh='+Date.now():''))
   const tasks=feeds.filter(s=>s.is_enabled&&(!id||s.id===id)&&!snapshotData.feeds[s.id])
   async function worker(){while(tasks.length){
    const s=tasks.shift()
@@ -102,8 +104,7 @@ async function mobileData(v={}){
   if(v.act==='rank'){s.priority=v.priority;s.is_whitelisted=v.trust}
  }
  if(v.act==='refresh'||v.act==='sync'){
-  await refreshData(v.id)
-  if(v.act==='refresh')toast((navigator.onLine?'公开索引更新于 ':'离线缓存 · ')+stamp(snapshotData.generated))
+  await refreshData(v.id,v.act==='refresh')
  }
  const data=assemble()
  if(v.act)keep()
@@ -120,6 +121,7 @@ async function boot(){
    let g=snapshotData.feeds[x.i]
    if(g){x.latest=Math.max(...g.items.map(y=>y.p));x.checked=g.checked;x.count=g.items.length}
   }
+  if(location.hash==='#freshman')page=campusName
   update(assemble())
   let last=Date.now()
   const sync=()=>{if(!document.hidden&&navigator.onLine&&Date.now()-last>300000){last=Date.now();api('sync')}}

@@ -448,3 +448,12 @@ mark{background:#fef08a;color:#111827;padding:0 2px;border-radius:3px}
 }
 
 @media(max-width:679px){input,select,#query{font-size:16px}nav{padding-bottom:env(safe-area-inset-bottom);height:calc(56px + env(safe-area-inset-bottom))}main{height:calc(100dvh - 110px - env(safe-area-inset-bottom))}}#refresh[aria-busy=true]{opacity:.55} .item,.box{overflow-wrap:anywhere}
+.campus #bar{display:block;padding:14px 16px 11px}
+.camp-heading,.camp-tabs{display:flex;align-items:center;justify-content:space-between;gap:4px}
+.camp-heading small{font-size:12px}
+.camp-tabs{margin:12px 0 9px;flex-wrap:wrap}
+.campus #bar .camp-tabs button{border:0;flex:auto;padding:10px 6px;background:var(--surface);font-size:13px;white-space:nowrap}
+.campus #bar .camp-tabs button.on{background:var(--accent);color:var(--accent-fg)}
+.camp-label{font-size:11px;color:var(--tag-fg);background:var(--tag-bg);padding:2px 6px;border-radius:5px}
+.campus .item{overflow-wrap:anywhere}.campus .row time{font-size:11px}
+@media(max-width:380px){.campus #bar{padding:10px 8px}.campus #bar .camp-tabs button{font-size:12px;padding:10px 4px}.camp-heading small{font-size:11px}}
