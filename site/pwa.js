@@ -44,11 +44,43 @@ function assemble(){
  for(const x of Object.values(storedStars))if(pref.star[x.id]&&!items.has(x.id)&&/^https?:\/\//.test(x.url))items.set(x.id,x)
  return {items:[...items.values()].sort((a,b)=>(b.p||b.f)-(a.p||a.f)),sources:feeds,busy:[]}
 }
+let resync=false,lastAttempt=0
+function networkState(cached){
+ const changed=fromCache!==cached
+ fromCache=cached
+ const button=el('refresh')
+ button.querySelector('span').textContent=cached?'缓存':'刷新'
+ button.title=cached?'正在读上次保存的新闻，点击重试':'获取最新新闻'
+ if(changed&&initialized)toast(cached?'连接中断，已切换到缓存':'已恢复联网，新闻已同步')
+ if(page===campusName&&initialized)campusBar()
+}
+function reconnect(){
+ resync=false
+ if(!navigator.onLine||document.hidden)return
+ if(updating){resync=true;return}
+ lastAttempt=Date.now()
+ api('sync')
+}
+function watchNetwork(){
+ lastAttempt=Date.now()
+ const check=()=>{if(!updating&&Date.now()-lastAttempt>=(fromCache?30000:300000))reconnect()}
+ window.addEventListener('offline',()=>networkState(true))
+ window.addEventListener('online',reconnect)
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)(fromCache?reconnect:check)()})
+ window.addEventListener('pageshow',e=>{if(e.persisted)reconnect()})
+ setInterval(check,30000)
+ if(feeds.some(x=>x.is_enabled&&!snapshotData.feeds[x.id]))reconnect()
+}
+
 async function getJSON(path){
- const r=await fetch('./'+path,{cache:'no-cache',signal:AbortSignal.timeout(18000)})
+ const r=await fetch('./'+path,{cache:'no-cache',signal:AbortSignal.timeout(60000)})
  if(!r.ok)throw Error('暂时无法读取新闻，请稍后重试')
- if(path.startsWith('headlines.json'))fromCache=r.headers.get('X-InfoPulse-Cache')==='1'||!navigator.onLine
- return r.json()
+ const payload=await r.json()
+ if(path.startsWith('headlines.json')){
+  if(!payload?.feeds||!Object.values(payload.feeds).some(g=>g?.items?.length))throw Error('未收到有效新闻数据')
+  networkState(r.headers.get('X-InfoPulse-Cache')==='1'||!navigator.onLine)
+ }
+ return payload
 }
 async function direct(u){
  const r=await fetch(checkedURL(u),{credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(12000)})
@@ -62,6 +94,7 @@ async function refreshData(id,manual=false){
  el('refresh').setAttribute('aria-busy','true')
  try{
   snapshotData=await getJSON('headlines.json'+(manual?'?refresh='+Date.now():''))
+  if(fromCache)return
   const tasks=feeds.filter(s=>s.is_enabled&&(!id||s.id===id)&&!snapshotData.feeds[s.id])
   async function worker(){while(tasks.length){
    const s=tasks.shift()
@@ -74,7 +107,7 @@ async function refreshData(id,manual=false){
   await Promise.all([worker(),worker(),worker()])
   try{localPrefs.setItem('custom',JSON.stringify(custom))}catch{}
   keep()
- }finally{updating=false;el('refresh').removeAttribute('aria-busy')}
+ }catch(e){if(!state.items.length)throw e;networkState(true)}finally{updating=false;el('refresh').removeAttribute('aria-busy');if(resync)queueMicrotask(reconnect)}
 }
 async function mobileData(v={}){
  const s=feeds.find(x=>x.id===v.id)
@@ -123,9 +156,6 @@ async function boot(){
   }
   if(location.hash==='#freshman')page=campusName
   update(assemble())
-  let last=Date.now()
-  const sync=()=>{if(!document.hidden&&navigator.onLine&&Date.now()-last>300000){last=Date.now();api('sync')}}
-  setInterval(sync,60000);document.addEventListener('visibilitychange',sync)
-  if(feeds.some(x=>x.is_enabled&&!snapshotData.feeds[x.id]))api('sync')
- }catch(e){el('list').innerHTML='<div class="blank">未能读取资讯。请检查网络，首次使用需要联网。<br><br><button id="retry">重试</button></div>';el('retry').onclick=()=>location.reload()}
+  if(!window.readerSnapshot)watchNetwork()
+ }catch(e){el('list').innerHTML='<div class="blank">未能读取资讯。请检查网络，首次使用需要联网。<br><br><button id="retry">重试</button></div>';el('retry').onclick=()=>location.reload();window.addEventListener('online',()=>location.reload(),{once:true})}
 }
