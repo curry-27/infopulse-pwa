@@ -9,10 +9,10 @@ let directory=[],snapshotData={feeds:{}},feeds=[],custom=[],updating=false,store
 const standard=[0,13,14,49,54,67,68,97,98,114,138,156,165,178,81]
 function keep(){
  try{
-  const stars={}
+  const stars=Object.fromEntries(Object.entries(storedStars).filter(([id])=>pref.star[id]))
   for(const x of state.items)if(pref.star[x.id]){
    const {id,sid,name,url,title,p,f,m,body}=x
-   stars[id]={id,sid,name,url,title,p,f,m,body:body?.slice(0,900)||''}
+   stars[id]={id,sid,name,url,title,p,f,m,body,kind:x.kind,translation:x.translation}
   }
   localPrefs.setItem('sources',JSON.stringify(feeds))
   localPrefs.setItem('stars',JSON.stringify(stars))
@@ -31,17 +31,18 @@ function assemble(){
  const items=new Map()
  for(const s of feeds){
   const group=snapshotData.feeds[s.id]
-  if(group){s.last_success_at=group.checked;s.last_error=Date.now()-group.checked>86400000?'当前显示旧缓存':null}
+  if(group&&!group.items.length)s.last_error='本版暂未取得可读正文';else if(group){s.last_success_at=group.checked;s.last_error=Date.now()-group.checked>86400000?'当前显示旧缓存':null}
   if(!s.is_enabled)continue
   for(const y of group?.items||custom.filter(y=>y.sid===s.id)){
+   if(!y.body?.trim())continue
    let u
    try{u=new URL(y.url);if(!/^https?:$/.test(u.protocol)||u.username||u.password)continue}catch{continue}
    const id=encodeURIComponent(u.href)
-   if(!items.has(id))items.set(id,{id,title:y.title,url:u.href,p:y.p||0,f:y.f||group?.checked,m:y.m||0,name:s.name,sid:s.id,body:y.body||'',weight:s.priority,trusted:s.is_whitelisted})
+   if(!items.has(id))items.set(id,{id,title:y.title,url:u.href,p:y.p||0,f:y.f||group?.checked,m:y.m||0,name:s.name,sid:s.id,body:y.body,kind:y.kind,translation:y.translation,weight:s.priority,trusted:s.is_whitelisted})
   }
  }
  campusItems(items)
- for(const x of Object.values(storedStars))if(pref.star[x.id]&&!items.has(x.id)&&/^https?:\/\//.test(x.url))items.set(x.id,x)
+ for(const x of Object.values(storedStars))if(pref.star[x.id]&&!items.has(x.id)&&/^https?:\/\//.test(x.url))items.set(x.id,{...x,archived:true})
  return {items:[...items.values()].sort((a,b)=>(b.p||b.f)-(a.p||a.f)),sources:feeds,busy:[]}
 }
 let resync=false,lastAttempt=0
@@ -76,7 +77,7 @@ async function getJSON(path){
  const r=await fetch('./'+path,{cache:'no-cache',signal:AbortSignal.timeout(60000)})
  if(!r.ok)throw Error('暂时无法读取新闻，请稍后重试')
  const payload=await r.json()
- if(path.startsWith('headlines.json')){
+ if(path.startsWith('reader.json')){
   if(!payload?.feeds||!Object.values(payload.feeds).some(g=>g?.items?.length))throw Error('未收到有效新闻数据')
   networkState(r.headers.get('X-InfoPulse-Cache')==='1'||!navigator.onLine)
  }
@@ -93,14 +94,17 @@ async function refreshData(id,manual=false){
  updating=true
  el('refresh').setAttribute('aria-busy','true')
  try{
-  snapshotData=await getJSON('headlines.json'+(manual?'?refresh='+Date.now():''))
+  snapshotData=await getJSON('reader.json'+(manual?'?refresh='+Date.now():''))
+  addLocalText()
+  indexDirectory()
+  if(!fromCache)loadDeviceArticles()
   if(fromCache)return
   const tasks=feeds.filter(s=>s.is_enabled&&(!id||s.id===id)&&!snapshotData.feeds[s.id])
   async function worker(){while(tasks.length){
    const s=tasks.shift()
    try{
     let rows=await direct(s.feed_url)
-    custom=custom.filter(x=>x.sid!==s.id).concat(rows.slice(0,20).map(x=>({...x,sid:s.id,body:x.body.slice(0,600)}))).slice(-250)
+    custom=custom.filter(x=>x.sid!==s.id).concat(rows.slice(0,20).map(x=>({...x,sid:s.id,body:x.body}))).slice(-250)
     s.last_error=null;s.last_success_at=Date.now()
    }catch{s.last_error='浏览器无法直连，请检查跨域许可或订阅网址'}
   }}
@@ -143,19 +147,77 @@ async function mobileData(v={}){
  if(v.act)keep()
  return data
 }
-async function boot(){
- if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>toast('本次未开启离线缓存'))
+const localArticles=new Map(Object.entries(stored('texts',{})))
+let readingSources=false
+function indexDirectory(){
+ libraryItems=directory
+ for(const x of directory){
+  const g=snapshotData.feeds[x.i]
+  if(g){x.latest=Math.max(0,...g.items.map(y=>y.p));x.checked=g.checked;x.count=g.items.filter(y=>y.body).length}
+ }
+}
+function addLocalText(){
+ for(const g of [...Object.values(snapshotData.feeds),...Object.values(snapshotData.campus||{})]){
+  for(const row of g.items)if(!row.body&&localArticles.has(row.url))row.body=localArticles.get(row.url)
+ }
+}
+async function loadDeviceArticles(){
+ if(readingSources||fromCache||!navigator.onLine)return
+ readingSources=true
  try{
-  ;[directory,snapshotData]=await Promise.all([getJSON('catalog.json'),getJSON('headlines.json')])
+  const jobs=[]
+  for(const [key,group] of [...Object.entries(snapshotData.feeds),...Object.entries(snapshotData.campus||{})]){
+   if(key!=='edu'&&!feeds.some(s=>s.is_enabled&&s.id===key))continue
+   for(const row of group.items){
+    if(row.body||localArticles.has(row.url))continue
+    const host=new URL(row.url).hostname
+    const selector={'www.chinanews.com.cn':'.left_zw p','cn.nytimes.com':'.article-paragraph','www.dw.com':'article .rich-text p'}[host]
+    if(selector&&row.url.startsWith('https://'+host+'/'))jobs.push({row,selector})
+   }
+  }
+  async function worker(){
+   while(jobs.length&&navigator.onLine){
+    const {row,selector}=jobs.shift()
+    try{
+     const r=await fetch(row.url,{credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(13000)})
+     if(!r.ok||Number(r.headers.get('content-length'))>2000000)continue
+     const raw=await r.text()
+     if(raw.length>2000000)continue
+     const t=document.createElement('template')
+     t.innerHTML=raw
+     t.content.querySelectorAll('style,script,iframe,noscript').forEach(x=>x.remove())
+     const lines=[...t.content.querySelectorAll(selector)].map(x=>x.textContent.trim()).filter(Boolean)
+     const text=lines.join('\n\n')
+     if(lines.length<2||text.length<130||text.length>30000||/订阅后阅读|登录后阅读全文/.test(text))continue
+     localArticles.set(row.url,text)
+     if(!jobs.length||localArticles.size%4===0)showLocalText()
+    }catch{}
+   }
+  }
+  if(!jobs.length)return
+  await Promise.all([worker(),worker(),worker()])
+  while(localArticles.size>60)localArticles.delete(localArticles.keys().next().value)
+  try{localPrefs.setItem('texts',JSON.stringify(Object.fromEntries(localArticles)))}catch{}
+  showLocalText()
+ }finally{readingSources=false}
+}
+function showLocalText(){
+ addLocalText();indexDirectory()
+ if(!updating&&!(page==='快讯'&&paused))update(assemble())
+}
+async function boot(){
+ if('serviceWorker'in navigator){
+  const controlled=!!navigator.serviceWorker.controller
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{if(controlled)location.reload()},{once:true})
+  navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).catch(()=>toast('本次未开启离线缓存'))
+ }
+ try{
+  ;[directory,snapshotData]=await Promise.all([getJSON('catalog.json'),getJSON('reader.json')])
   feeds=stored('sources',directory.filter(x=>standard.includes(x.i)).map(sourceFor))
   custom=stored('custom',[]);storedStars=stored('stars',{})
-  libraryItems=directory
-  for(const x of directory){
-   let g=snapshotData.feeds[x.i]
-   if(g){x.latest=Math.max(...g.items.map(y=>y.p));x.checked=g.checked;x.count=g.items.length}
-  }
+  addLocalText();indexDirectory()
   if(location.hash==='#freshman')page=campusName
   update(assemble())
-  if(!window.readerSnapshot)watchNetwork()
+  watchNetwork();loadDeviceArticles()
  }catch(e){el('list').innerHTML='<div class="blank">未能读取资讯。请检查网络，首次使用需要联网。<br><br><button id="retry">重试</button></div>';el('retry').onclick=()=>location.reload();window.addEventListener('online',()=>location.reload(),{once:true})}
 }

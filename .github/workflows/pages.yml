@@ -13,7 +13,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 16
     steps:
       - uses: actions/checkout@v6
         with:
@@ -23,6 +23,30 @@ jobs:
         run: |
           npm install --no-save --ignore-scripts --no-audit --no-fund xml-js@1.6.11 sax@1.4.1
           node scripts/collect.cjs
+      - uses: actions/setup-python@v5
+        if: github.event_name != 'push'
+        with:
+          python-version: '3.12'
+      - uses: actions/cache@v4
+        if: github.event_name != 'push'
+        with:
+          path: .model
+          key: infopulse-argos-en-zh-1-9-433e7c4f
+      - name: Prepare bilingual bulletins
+        if: github.event_name != 'push'
+        env:
+          INFOPULSE_MODEL: .model
+        run: |
+          set -e
+          python -m pip install --quiet lxml==5.4.0 ctranslate2==4.6.0 sentencepiece==0.2.1
+          if [ ! -d .model ]; then
+            curl -fsSL --retry 2 --max-time 120 https://argos-net.com/v1/translate-en_zh-1_9.argosmodel -o model.zip
+            echo '433e7c4f034d87fbe2353161e05f18646d7999452f801a4e1f0378522b9850ab  model.zip' | sha256sum -c -
+            unzip -q model.zip -d .model
+          fi
+          python scripts/build_articles.py --prior
+      - name: Build online reading edition
+        run: node scripts/edition.cjs
       - uses: actions/upload-pages-artifact@v4
         with:
           path: site

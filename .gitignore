@@ -1,0 +1,5 @@
+site/reader.json
+scripts/__pycache__/
+.model/
+model.zip
+site/zh/

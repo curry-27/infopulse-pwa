@@ -457,3 +457,4 @@ mark{background:#fef08a;color:#111827;padding:0 2px;border-radius:3px}
 .camp-label{font-size:11px;color:var(--tag-fg);background:var(--tag-bg);padding:2px 6px;border-radius:5px}
 .campus .item{overflow-wrap:anywhere}.campus .row time{font-size:11px}
 @media(max-width:380px){.campus #bar{padding:10px 8px}.campus #bar .camp-tabs button{font-size:12px;padding:10px 4px}.camp-heading small{font-size:11px}}
+.article-wrap{overflow-wrap:anywhere}.language{display:flex;align-items:center;justify-content:space-between;padding:8px 12px;border:1px solid var(--line);border-radius:10px;margin:14px 0;color:var(--mut);font-size:13px}.language button{font-weight:600;color:var(--blue)}.zh-badge{display:inline-block;margin-right:6px;padding:0 5px;font-size:12px;background:#e6efff;color:#17459b;border-radius:4px;vertical-align:2px}.article-wrap p{margin:1em 0;line-height:1.85;letter-spacing:.015em}
