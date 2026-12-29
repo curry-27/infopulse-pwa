@@ -2,6 +2,7 @@ const campusName='大一专栏'
 const sections=['推荐','高校','编程','AI','竞赛','四六级']
 let topic='推荐',fromCache=false
 function classify(key,title){
+ if(key==='130'||/诚招代理|租赁|限时优惠|优惠码|拼车|推广码|免费试用|抽奖|有奖转发|折扣码|赞助商广告/.test(title))return
  if(!['cet','moe','mcm','atcoder'].includes(key)&&/题解|刷题|教程|入门|实战|手把手|一文读懂|保姆级|从零|面试题|练习题|每日一题|如何|教你|攻略|指南|\b(how to|tutorial|walkthrough|getting started|beginner.s guide|tips and tricks|step.by.step)\b/i.test(title))return
  if(key==='cet'||/英语四、六级|大学英语四六级|CET-[46]\b/i.test(title))return '四六级'
  if(['atcoder','mcm'].includes(key)||/大学生.{0,12}(大赛|竞赛|挑战杯)|挑战杯.{0,15}(大学生|创业|学术)|职规赛|蓝桥杯|数学建模竞赛|程序设计竞赛|\b(ICPC|CCPC|hackathon)\b/i.test(title))return '竞赛'

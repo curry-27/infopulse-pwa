@@ -1,5 +1,5 @@
 const cachePrefix='infopulse-public-'
-const version=cachePrefix+'2-campus'
+const version=cachePrefix+'3-campus'
 const shell=['./','./index.html','./style.css','./shop.css','./parse.js','./pwa.js','./campus.js','./app.js','./shop.js','./catalog.json','./headlines.json','./manifest.webmanifest','./icon-192.png','./icon-512.png','./apple-touch-icon.png']
 self.addEventListener('install',event=>event.waitUntil((async()=>{const c=await caches.open(version);await c.addAll(shell.map(path=>new Request(new URL(path,self.registration.scope),{cache:'reload'})));await self.skipWaiting()})()))
 self.addEventListener('activate',event=>event.waitUntil((async()=>{for(let k of await caches.keys())if(k.startsWith(cachePrefix)&&k!==version)await caches.delete(k);await self.clients.claim()})()))
