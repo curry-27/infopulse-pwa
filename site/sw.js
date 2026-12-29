@@ -1,0 +1,23 @@
+const cachePrefix='infopulse-public-'
+const version=cachePrefix+'1'
+const shell=['./','./index.html','./style.css','./shop.css','./parse.js','./pwa.js','./app.js','./shop.js','./catalog.json','./headlines.json','./manifest.webmanifest','./icon-192.png','./icon-512.png','./apple-touch-icon.png']
+self.addEventListener('install',event=>event.waitUntil((async()=>{const c=await caches.open(version);await c.addAll(shell);await self.skipWaiting()})()))
+self.addEventListener('activate',event=>event.waitUntil((async()=>{for(let k of await caches.keys())if(k.startsWith(cachePrefix)&&k!==version)await caches.delete(k);await self.clients.claim()})()))
+self.addEventListener('fetch',event=>{
+ const r=event.request
+ if(r.method!=='GET'||!r.url.startsWith(self.registration.scope))return
+ const u=new URL(r.url);u.search=''
+ const key=r.mode==='navigate'?self.registration.scope:u.href
+ if(!shell.some(x=>new URL(x,self.registration.scope).href===key))return
+ event.respondWith((async()=>{
+  const c=await caches.open(version)
+  const old=await c.match(key)
+  if(old&&!key.endsWith('headlines.json'))return old
+  try{
+   const live=await fetch(key,{cache:'no-cache'})
+   if(!live.ok)throw Error()
+   if(key.endsWith('headlines.json')&&!(await live.clone().json()).feeds)throw Error()
+   await c.put(key,live.clone());return live
+  }catch{return old||Response.error()}
+ })())
+})
